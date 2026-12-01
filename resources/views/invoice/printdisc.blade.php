@@ -85,11 +85,20 @@
     }
 
     .invoice-meta {
-        width: 100%;
-        table-layout: fixed;
+        width: auto;
+        table-layout: auto;
+    }
+
+    .invoice-meta td:first-child {
+        white-space: nowrap;
+    }
+
+    .invoice-meta td:nth-child(2) {
+        width: 8px;
     }
 
     .invoice-meta td:last-child {
+        max-width: 230px;
         white-space: normal;
         overflow-wrap: break-word;
         word-wrap: break-word;
@@ -111,11 +120,6 @@
             <tr class="tr-no-border">
                 <td class="invoice-left">
                     <table class="invoice-meta">
-                        <colgroup>
-                            <col style="width: 25%;">
-                            <col style="width: 5%;">
-                            <col style="width: 70%;">
-                        </colgroup>
                         <tr>
                             <td>To</td>
                             <td>:</td>
@@ -146,12 +150,7 @@
                 </td>
                 <td class="invoice-spacer"></td>
                 <td class="invoice-right">
-                    <table class="invoice-meta">
-                        <colgroup>
-                            <col style="width: 25%;">
-                            <col style="width: 5%;">
-                            <col style="width: 70%;">
-                        </colgroup>
+                    <table class="invoice-meta" align="right">
                         <tr>
                             <td>No Invoice</td>
                             <td>:</td>
