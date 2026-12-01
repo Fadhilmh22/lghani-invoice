@@ -89,14 +89,6 @@
         table-layout: fixed;
     }
 
-    .invoice-meta td:first-child {
-        width: 92px;
-    }
-
-    .invoice-meta td:nth-child(2) {
-        width: 12px;
-    }
-
     .invoice-meta td:last-child {
         white-space: normal;
         overflow-wrap: break-word;
@@ -119,6 +111,11 @@
             <tr class="tr-no-border">
                 <td class="invoice-left">
                     <table class="invoice-meta">
+                        <colgroup>
+                            <col style="width: 25%;">
+                            <col style="width: 5%;">
+                            <col style="width: 70%;">
+                        </colgroup>
                         <tr>
                             <td>To</td>
                             <td>:</td>
@@ -150,6 +147,11 @@
                 <td class="invoice-spacer"></td>
                 <td class="invoice-right">
                     <table class="invoice-meta">
+                        <colgroup>
+                            <col style="width: 25%;">
+                            <col style="width: 5%;">
+                            <col style="width: 70%;">
+                        </colgroup>
                         <tr>
                             <td>No Invoice</td>
                             <td>:</td>
