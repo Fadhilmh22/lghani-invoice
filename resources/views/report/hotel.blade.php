@@ -10,9 +10,7 @@
         
         <div class="card-elegant">
             <div class="card-body" id="formContainer"> {{-- ID tambahan untuk parent Select2 --}}
-                <form action="{{ route('report.printhotel') }}" method="post">
-                    @csrf
-                    <input type="hidden" name="_method" value="GET" class="form-control">
+                <form action="{{ route('report.printhotel') }}" method="get">
 
                     <div class="elegant-form-group">
                         <label for="report_type">Tipe Laporan</label>

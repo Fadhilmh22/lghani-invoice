@@ -103,6 +103,7 @@
         .main-content {
             margin-left: var(--sidebar-width);
             flex: 1;
+            min-width: 0;
             min-height: 100vh;
             background: #f5f7fb;
             padding: 24px 30px 40px;

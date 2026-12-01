@@ -55,9 +55,7 @@
                 </div>
                 @endif
 
-                <form action="{{ route('report.print') }}" method="post">
-                    @csrf
-                    <input type="hidden" name="_method" value="GET" class="form-control">
+                <form action="{{ route('report.print') }}" method="get">
 
                     <div class="elegant-form-group">
                         <label for="report_type">Tipe Laporan</label>

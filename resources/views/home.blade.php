@@ -2,7 +2,7 @@
 
 @section('konten')
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.css">
-<script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
+<script src="https://cdn.jsdelivr.net/npm/flatpickr" defer></script>
 @php
     $latestInvoices = \App\Models\Invoice::with('customer')
         ->whereHas('detail', function($q) {
@@ -22,6 +22,8 @@
     $monthStart = Carbon::now()->startOfMonth();
     $monthEnd = Carbon::now()->endOfMonth();
     $year = Carbon::now()->year;
+    $yearStart = Carbon::create($year, 1, 1)->startOfYear();
+    $yearEnd = Carbon::create($year, 1, 1)->endOfYear();
 
     $monthlyRaw = DB::table('invoice_details')
         ->join('invoices','invoice_details.invoice_id','=','invoices.id')
@@ -38,7 +40,7 @@
         ->join('invoices','invoice_details.invoice_id','=','invoices.id')
         ->join('airlines','invoice_details.airline_id','=','airlines.id')
         ->select('airlines.airlines_name as label', DB::raw('count(*) as total'))
-        ->whereYear('invoices.created_at', $year)
+        ->whereBetween('invoices.created_at', [$yearStart, $yearEnd])
         ->groupBy('airlines.airlines_name')
         ->orderByDesc('total')
         ->limit(6)
@@ -73,107 +75,93 @@
 
     // Income comparison: Ticket vs Hotel
     // Monthly: last 6 months; Yearly: last 5 years
+    $chartNow = Carbon::now();
+    $chartStart = $chartNow->copy()->subYears(4)->startOfYear();
+    $chartEnd = $chartNow->copy()->endOfYear();
+    $ticketTotalsByMonth = [];
+    $hotelTotalsByMonth = [];
+    $ticketTotalsByYear = [];
+    $hotelTotalsByYear = [];
+
+    $ticketRows = DB::table('invoice_details')
+        ->join('invoices','invoice_details.invoice_id','=','invoices.id')
+        ->whereNotNull('invoice_details.ticket_no')
+        ->whereBetween('invoices.created_at', [$chartStart, $chartEnd])
+        ->selectRaw('YEAR(invoices.created_at) as chart_year, MONTH(invoices.created_at) as chart_month, SUM((invoice_details.pax_paid - invoice_details.price) + invoice_details.profit) as total')
+        ->groupBy('chart_year', 'chart_month')
+        ->get();
+
+    foreach ($ticketRows as $row) {
+        $monthKey = sprintf('%04d-%02d', $row->chart_year, $row->chart_month);
+        $ticketTotalsByMonth[$monthKey] = (float) $row->total;
+        $ticketTotalsByYear[$row->chart_year] = ($ticketTotalsByYear[$row->chart_year] ?? 0) + (float) $row->total;
+    }
+
+    $hotelRows = DB::table('hotel_voucher_rooms')
+        ->join('hotel_rates', 'hotel_voucher_rooms.room_id', '=', 'hotel_rates.id')
+        ->join('hotel_vouchers', 'hotel_voucher_rooms.hotel_voucher_id', '=', 'hotel_vouchers.id')
+        ->join('hotel_invoices', 'hotel_vouchers.booking_id', '=', 'hotel_invoices.id')
+        ->whereBetween('hotel_invoices.created_at', [$chartStart, $chartEnd])
+        ->select(
+            'hotel_voucher_rooms.check_in',
+            'hotel_voucher_rooms.check_out',
+            'hotel_rates.weekday_price',
+            'hotel_rates.weekend_price',
+            'hotel_rates.weekday_nta',
+            'hotel_rates.weekend_nta',
+            'hotel_invoices.discount',
+            DB::raw('YEAR(hotel_invoices.created_at) as chart_year'),
+            DB::raw('MONTH(hotel_invoices.created_at) as chart_month')
+        )
+        ->get();
+
+    foreach ($hotelRows as $inv) {
+        $startdate = strtotime($inv->check_in);
+        $enddate = strtotime($inv->check_out) - 86400;
+        $weekDay = 0;
+        $weekEnd = 0;
+        while ($startdate <= $enddate) {
+            $w = date("w", $startdate);
+            if ($w == 5 || $w == 6) {
+                $weekEnd++;
+            } else {
+                $weekDay++;
+            }
+            $startdate = strtotime("+1 day", $startdate);
+        }
+        $total = ($weekDay * $inv->weekday_price) + ($weekEnd * $inv->weekend_price);
+        $nta = ($weekDay * $inv->weekday_nta) + ($weekEnd * $inv->weekend_nta);
+        $profit = $total - $nta - $inv->discount;
+        $monthKey = sprintf('%04d-%02d', $inv->chart_year, $inv->chart_month);
+        $hotelTotalsByMonth[$monthKey] = ($hotelTotalsByMonth[$monthKey] ?? 0) + $profit;
+        $hotelTotalsByYear[$inv->chart_year] = ($hotelTotalsByYear[$inv->chart_year] ?? 0) + $profit;
+    }
+
     $months = [];
     $ticketMonthly = [];
     $hotelMonthly = [];
     for ($i = 5; $i >= 0; $i--) {
-        $start = Carbon::now()->subMonths($i)->startOfMonth();
-        $end = Carbon::now()->subMonths($i)->endOfMonth();
-        $months[] = $start->format('M');
-
-        // ticket income following report logic: (pax_paid - price) + profit where ticket_no exists
-        $t = DB::table('invoice_details')
-            ->join('invoices','invoice_details.invoice_id','=','invoices.id')
-            ->whereNotNull('invoice_details.ticket_no')
-            ->whereBetween('invoices.created_at', [$start, $end])
-            ->select(DB::raw('SUM((invoice_details.pax_paid - invoice_details.price) + invoice_details.profit) as total'))
-            ->value('total');
-        $ticketMonthly[] = (float) $t;
-
-        // hotel revenue: compute using the same logic as report/printhotel (weekday/weekend pricing per room)
-        $h = 0;
-        $hotelRows = DB::table('hotel_voucher_rooms')
-            ->join('hotel_rates', 'hotel_voucher_rooms.room_id', '=', 'hotel_rates.id')
-            ->join('hotel_vouchers', 'hotel_voucher_rooms.hotel_voucher_id', '=', 'hotel_vouchers.id')
-            ->join('hotel_invoices', 'hotel_vouchers.booking_id', '=', 'hotel_invoices.id')
-            ->whereBetween('hotel_invoices.created_at', [$start, $end])
-            ->select('hotel_voucher_rooms.check_in','hotel_voucher_rooms.check_out','hotel_rates.weekday_price','hotel_rates.weekend_price','hotel_rates.weekday_nta','hotel_rates.weekend_nta','hotel_invoices.discount')
-            ->get();
-
-        foreach ($hotelRows as $inv) {
-            $startdate = strtotime($inv->check_in);
-            $enddate = strtotime($inv->check_out) - 86400;
-            $weekDay = 0;
-            $weekEnd = 0;
-            while ($startdate <= $enddate) {
-                $w = date("w", $startdate);
-                if ($w == 5 || $w == 6) {
-                    $weekEnd++;
-                } else {
-                    $weekDay++;
-                }
-                $startdate = strtotime("+1 day", $startdate);
-            }
-            $total = ($weekDay * $inv->weekday_price) + ($weekEnd * $inv->weekend_price);
-            $nta = ($weekDay * $inv->weekday_nta) + ($weekEnd * $inv->weekend_nta);
-            $discount = $inv->discount;
-            $profit = $total - $nta - $discount;
-            $h += $profit;
-        }
-        $hotelMonthly[] = (float) $h;
+        $month = $chartNow->copy()->subMonths($i);
+        $monthKey = $month->format('Y-m');
+        $months[] = $month->format('M');
+        $ticketMonthly[] = (float) ($ticketTotalsByMonth[$monthKey] ?? 0);
+        $hotelMonthly[] = (float) ($hotelTotalsByMonth[$monthKey] ?? 0);
     }
 
     $years = [];
     $ticketYearly = [];
     $hotelYearly = [];
-    for ($y = date('Y')-4; $y <= date('Y'); $y++) {
-        $years[] = (string)$y;
-        $t = DB::table('invoice_details')
-            ->join('invoices','invoice_details.invoice_id','=','invoices.id')
-            ->whereNotNull('invoice_details.ticket_no')
-            ->whereYear('invoices.created_at', $y)
-            ->select(DB::raw('SUM((invoice_details.pax_paid - invoice_details.price) + invoice_details.profit) as total'))
-            ->value('total');
-        $ticketYearly[] = (float) $t;
-
-        // compute yearly hotel income using same per-room logic as report
-        $h = 0;
-        $hotelRows = DB::table('hotel_voucher_rooms')
-            ->join('hotel_rates', 'hotel_voucher_rooms.room_id', '=', 'hotel_rates.id')
-            ->join('hotel_vouchers', 'hotel_voucher_rooms.hotel_voucher_id', '=', 'hotel_vouchers.id')
-            ->join('hotel_invoices', 'hotel_vouchers.booking_id', '=', 'hotel_invoices.id')
-            ->whereYear('hotel_invoices.created_at', $y)
-            ->select('hotel_voucher_rooms.check_in','hotel_voucher_rooms.check_out','hotel_rates.weekday_price','hotel_rates.weekend_price','hotel_rates.weekday_nta','hotel_rates.weekend_nta','hotel_invoices.discount')
-            ->get();
-
-        foreach ($hotelRows as $inv) {
-            $startdate = strtotime($inv->check_in);
-            $enddate = strtotime($inv->check_out) - 86400;
-            $weekDay = 0;
-            $weekEnd = 0;
-            while ($startdate <= $enddate) {
-                $w = date("w", $startdate);
-                if ($w == 5 || $w == 6) {
-                    $weekEnd++;
-                } else {
-                    $weekDay++;
-                }
-                $startdate = strtotime("+1 day", $startdate);
-            }
-            $total = ($weekDay * $inv->weekday_price) + ($weekEnd * $inv->weekend_price);
-            $nta = ($weekDay * $inv->weekday_nta) + ($weekEnd * $inv->weekend_nta);
-            $discount = $inv->discount;
-            $profit = $total - $nta - $discount;
-            $h += $profit;
-        }
-        $hotelYearly[] = (float) $h;
+    for ($y = $chartNow->year - 4; $y <= $chartNow->year; $y++) {
+        $years[] = (string) $y;
+        $ticketYearly[] = (float) ($ticketTotalsByYear[$y] ?? 0);
+        $hotelYearly[] = (float) ($hotelTotalsByYear[$y] ?? 0);
     }
 
-        // Totals for UI summary: show current month / current year value (not sum)
-        $ticketMonthlyTotal = count($ticketMonthly) ? (float)$ticketMonthly[count($ticketMonthly) - 1] : 0;
-        $hotelMonthlyTotal = count($hotelMonthly) ? (float)$hotelMonthly[count($hotelMonthly) - 1] : 0;
-        $ticketYearlyTotal = count($ticketYearly) ? (float)$ticketYearly[count($ticketYearly) - 1] : 0;
-        $hotelYearlyTotal = count($hotelYearly) ? (float)$hotelYearly[count($hotelYearly) - 1] : 0;
+    // Totals for UI summary: show current month / current year value (not sum)
+    $ticketMonthlyTotal = count($ticketMonthly) ? (float)$ticketMonthly[count($ticketMonthly) - 1] : 0;
+    $hotelMonthlyTotal = count($hotelMonthly) ? (float)$hotelMonthly[count($hotelMonthly) - 1] : 0;
+    $ticketYearlyTotal = count($ticketYearly) ? (float)$ticketYearly[count($ticketYearly) - 1] : 0;
+    $hotelYearlyTotal = count($hotelYearly) ? (float)$hotelYearly[count($hotelYearly) - 1] : 0;
 
     // Top customers (monthly & yearly) based on invoices total
     $monthStart = Carbon::now()->startOfMonth();
@@ -193,7 +181,7 @@
     $customersYearlyRaw = DB::table('invoices')
         ->join('customers','invoices.customer_id','=','customers.id')
         ->select(DB::raw("COALESCE(customers.booker, customers.company, 'Unknown') as label"), DB::raw('SUM(invoices.total) as total'))
-        ->whereYear('invoices.created_at', $year)
+        ->whereBetween('invoices.created_at', [$yearStart, $yearEnd])
         ->groupBy('customers.id', 'customers.booker', 'customers.company')
         ->orderByDesc('total')
         ->limit(6)
@@ -205,10 +193,6 @@
 
     $customersMonthly = array_map(function($r){ return ['label'=>$r->label,'total'=>(float)$r->total]; }, $customersMonthlyRaw);
     $customersYearly = array_map(function($r){ return ['label'=>$r->label,'total'=>(float)$r->total]; }, $customersYearlyRaw);
-    // Debug values: check schema and compute raw sums for troubleshooting
-    $hotel_total_sum = (float) DB::table('hotel_invoices')->sum('total');
-    $hotel_grand_total_exists = Schema::hasColumn('hotel_invoices','grand_total');
-    $hotel_grand_total_sum = $hotel_grand_total_exists ? (float) DB::table('hotel_invoices')->sum('grand_total') : null;
 @endphp
 <div class="dashboard-wrapper">
     
@@ -465,7 +449,10 @@
 <style>
 .dashboard-wrapper {
     background: #f3f7ff;
-    padding: 25px 30px 60px;
+    box-sizing: border-box;
+    width: 100%;
+    min-width: 0;
+    padding: 20px 24px 40px;
     border-radius: 24px;
     margin-bottom: 40px;
 }
@@ -491,6 +478,8 @@
 }
 
 .filter-card {
+    box-sizing: border-box;
+    max-width: 100%;
     background: #fff;
     padding: 16px;
     border-radius: 16px;
@@ -499,6 +488,7 @@
 
 .filter-form {
     display: flex;
+    flex-wrap: wrap;
     gap: 10px;
     align-items: flex-end;
 }
@@ -514,7 +504,10 @@
     border: 1px solid #e2e8f0;
     border-radius: 10px;
     padding: 8px 12px;
-    min-width: 160px;
+    width: 160px;
+    min-width: 0;
+    max-width: 100%;
+    box-sizing: border-box;
 }
 
 .filter-btn {
@@ -527,12 +520,14 @@
 
 .stat-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+    grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 18px;
     margin-bottom: 25px;
 }
 
 .stat-card {
+    min-width: 0;
+    box-sizing: border-box;
     background: #fff;
     border-radius: 20px;
     padding: 18px;
@@ -577,12 +572,14 @@
 
 .content-grid {
     display: grid;
-    grid-template-columns: 2fr 1fr;
-    gap: 20px;
+    grid-template-columns: minmax(0, 2fr) minmax(260px, 1fr);
+    gap: 16px;
     margin-bottom: 25px;
 }
 
 .card {
+    min-width: 0;
+    box-sizing: border-box;
     background: #fff;
     border-radius: 24px;
     padding: 22px;
@@ -619,8 +616,15 @@
 
 .invoice-table {
     width: 100%;
+    min-width: 760px;
     border-collapse: separate;
     border-spacing: 0 10px;
+}
+
+.table-responsive {
+    width: 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
 }
 
 .invoice-table th {
@@ -760,9 +764,42 @@
     margin-right: 10px;
 }
 
-@media (max-width: 992px) {
+@media (max-width: 1200px) {
+    .stat-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
     .content-grid {
         grid-template-columns: 1fr;
+    }
+}
+
+@media (max-width: 600px) {
+    .dashboard-wrapper {
+        padding: 16px 12px 28px;
+    }
+
+    .stat-grid {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 12px;
+    }
+
+    .dashboard-greeting {
+        align-items: stretch;
+        margin-bottom: 20px;
+    }
+
+    .filter-form,
+    .income-stat-grid {
+        flex-wrap: wrap;
+    }
+
+    .form-field {
+        flex: 1 1 120px;
+    }
+
+    .form-field input {
+        width: 100%;
     }
 }
 </style>
@@ -791,7 +828,7 @@
     });
 </script>
 
-<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.6/dist/chart.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.6/dist/chart.umd.min.js" defer></script>
 <script>
     document.addEventListener('DOMContentLoaded', function () {
         const incomeCanvas = document.getElementById('incomeChart');

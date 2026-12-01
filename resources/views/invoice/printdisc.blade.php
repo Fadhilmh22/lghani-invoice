@@ -66,6 +66,42 @@
     .text-orange {
         color: #ff9e40;
     }
+
+    .invoice-header {
+        width: 100%;
+        table-layout: fixed;
+    }
+
+    .invoice-left {
+        width: 45%;
+    }
+
+    .invoice-spacer {
+        width: 3%;
+    }
+
+    .invoice-right {
+        width: 52%;
+    }
+
+    .invoice-meta {
+        width: 100%;
+        table-layout: fixed;
+    }
+
+    .invoice-meta td:first-child {
+        width: 92px;
+    }
+
+    .invoice-meta td:nth-child(2) {
+        width: 12px;
+    }
+
+    .invoice-meta td:last-child {
+        white-space: normal;
+        overflow-wrap: break-word;
+        word-wrap: break-word;
+    }
     </style>
 </head>
 
@@ -79,10 +115,10 @@
         <div>
         <h3 class="text-center mb-15">INVOICE TICKET AIRLINES</h3>
         </div>
-        <table style="width: 100%;" class="table-no-border mb-15">
+        <table class="invoice-header table-no-border mb-15">
             <tr class="tr-no-border">
-                <td style="width: 65%">
-                    <table>
+                <td class="invoice-left">
+                    <table class="invoice-meta">
                         <tr>
                             <td>To</td>
                             <td>:</td>
@@ -111,9 +147,9 @@
                         </tr>
                     </table>
                 </td>
-                <td style="width: 20%"></td>
-                <td style="width: 50%">
-                    <table>
+                <td class="invoice-spacer"></td>
+                <td class="invoice-right">
+                    <table class="invoice-meta">
                         <tr>
                             <td>No Invoice</td>
                             <td>:</td>
@@ -134,7 +170,7 @@
                         <tr>
                             <td>Booker</td>
                             <td>:</td>
-                            <td style="white-space: nowrap;">{{ $invoice->customer->gender }}. {{ $invoice->customer->booker }}</td>
+                            <td>{{ $invoice->customer->gender }}. {{ $invoice->customer->booker }}</td>
                         </tr>
                         <tr>
                             <td>Payment</td>
